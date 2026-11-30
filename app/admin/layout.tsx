@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
+import { requireAdmin } from '@/lib/supabase/admin-auth'
 import Link from 'next/link'
 import LogoutButton from '../dashboard/logout-button'
 
@@ -8,17 +8,13 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode
 }) {
-  const supabase = await createClient()
+  const { error, user } = await requireAdmin({ requireMfa: false })
 
-  const { data: { user } } = await supabase.auth.getUser()
-
-  if (!user) {
+  if (!user && error === 'Unauthorized: authentication required') {
     redirect('/')
   }
 
-  const isAdmin = user.user_metadata?.is_admin === true
-
-  if (!isAdmin) {
+  if (error || !user) {
     redirect('/dashboard') // Redirect non-admins back to the customer dashboard
   }
 
