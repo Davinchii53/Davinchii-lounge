@@ -1,8 +1,30 @@
 'use server'
 
 import { createClient } from '@supabase/supabase-js'
+import { requireAdmin } from '@/lib/supabase/admin-auth'
+
+function getAdminClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+
+  if (!url || !serviceRoleKey) {
+    throw new Error('Missing Supabase admin environment configuration')
+  }
+
+  return createClient(url, serviceRoleKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  })
+}
 
 export async function createAdminAccount(formData: FormData) {
+  const { error: authCheckError } = await requireAdmin()
+  if (authCheckError) {
+    return { error: authCheckError }
+  }
+
   const email = formData.get('email') as string
   const password = formData.get('password') as string
 
@@ -10,24 +32,14 @@ export async function createAdminAccount(formData: FormData) {
     return { error: 'Email and password are required' }
   }
 
-  // Use the service role key to bypass RLS and avoid logging out the current user
-  const supabaseAdmin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false
-      }
-    }
-  )
+  const supabaseAdmin = getAdminClient()
 
-  // 1. Create the user in auth.users
+  // 1. Create the user in auth.users with tamper-proof app_metadata
   const { data: userData, error: authError } = await supabaseAdmin.auth.admin.createUser({
     email,
     password,
     email_confirm: true,
-    user_metadata: { is_admin: true }
+    app_metadata: { is_admin: true },
   })
 
   if (authError) {
@@ -43,11 +55,11 @@ export async function createAdminAccount(formData: FormData) {
     .from('admin_users')
     .insert({
       id: userData.user.id,
-      email: userData.user.email
+      email: userData.user.email,
     })
 
   if (dbError) {
-    // If this fails, we should ideally rollback auth.users, but for this prototype returning the error is okay.
+    await supabaseAdmin.auth.admin.deleteUser(userData.user.id)
     return { error: dbError.message }
   }
 
@@ -55,24 +67,14 @@ export async function createAdminAccount(formData: FormData) {
 }
 
 export async function removeCustomer(customerId: string) {
+  const { error: authCheckError } = await requireAdmin()
+  if (authCheckError) {
+    return { error: authCheckError }
+  }
+
   if (!customerId) return { error: 'Customer ID is required' }
 
-  const supabaseAdmin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false
-      }
-    }
-  )
-
-  // First delete the auth user. Because of our foreign keys and triggers,
-  // we might need to delete from the customers table first if ON DELETE CASCADE isn't set everywhere,
-  // but let's try auth first. Actually, deleting from auth.users automatically deletes from customers 
-  // if there is an ON DELETE CASCADE on customers(id) referencing auth.users(id).
-  // Wait, customers(id) does have ON DELETE CASCADE!
+  const supabaseAdmin = getAdminClient()
   const { error: deleteError } = await supabaseAdmin.auth.admin.deleteUser(customerId)
 
   if (deleteError) {
@@ -83,20 +85,18 @@ export async function removeCustomer(customerId: string) {
 }
 
 export async function deleteAdminAccount(adminId: string) {
+  const { error: authCheckError, user: caller } = await requireAdmin()
+  if (authCheckError || !caller) {
+    return { error: authCheckError ?? 'Unauthorized' }
+  }
+
   if (!adminId) return { error: 'Admin ID is required' }
 
-  const supabaseAdmin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false
-      }
-    }
-  )
+  if (adminId === caller.id) {
+    return { error: 'Cannot delete your own admin account' }
+  }
 
-  // This will cascade delete from admin_users as well
+  const supabaseAdmin = getAdminClient()
   const { error: deleteError } = await supabaseAdmin.auth.admin.deleteUser(adminId)
 
   if (deleteError) {
