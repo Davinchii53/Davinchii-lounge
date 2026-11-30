@@ -6,12 +6,23 @@ import { useRouter } from 'next/navigation'
 
 export default function AdminOrderRow({ order }: { order: any }) {
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const router = useRouter()
 
   const handleComplete = async () => {
     setLoading(true)
+    setError('')
     const supabase = createClient()
-    await supabase.from('orders').update({ status: 'completed' }).eq('id', order.id)
+    const { error: rpcError } = await supabase.rpc('complete_order', {
+      p_order_id: order.id
+    })
+
+    if (rpcError) {
+      setError(rpcError.message)
+      setLoading(false)
+      return
+    }
+
     setLoading(false)
     router.refresh()
   }
@@ -46,13 +57,16 @@ export default function AdminOrderRow({ order }: { order: any }) {
         </ul>
       </div>
 
-      <button
-        onClick={handleComplete}
-        disabled={loading}
-        className="w-full bg-green-600 hover:bg-green-500 text-white border border-transparent py-2 rounded text-sm font-bold disabled:opacity-50 transition-colors active:translate-y-px"
-      >
-        {loading ? 'Updating...' : 'Mark Delivered'}
-      </button>
+      <div className="space-y-2">
+        {error && <p className="text-xs text-red-400">{error}</p>}
+        <button
+          onClick={handleComplete}
+          disabled={loading}
+          className="w-full bg-green-600 hover:bg-green-500 text-white border border-transparent py-2 rounded text-sm font-bold disabled:opacity-50 transition-colors active:translate-y-px"
+        >
+          {loading ? 'Updating...' : 'Mark Delivered'}
+        </button>
+      </div>
     </div>
   )
 }
