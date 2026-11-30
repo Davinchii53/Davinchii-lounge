@@ -39,7 +39,7 @@ export async function middleware(request: NextRequest) {
     }
 
     if (url.pathname.startsWith('/admin')) {
-      const isAdmin = user.user_metadata?.is_admin === true
+      const isAdmin = user.app_metadata?.is_admin === true
 
       if (!isAdmin) {
         // Not an admin, bounce to customer dashboard
@@ -67,7 +67,7 @@ export async function middleware(request: NextRequest) {
   if (url.pathname === '/' || url.pathname === '/signup') {
     if (user) {
       // Check if admin to decide where to redirect
-      const isAdmin = user.user_metadata?.is_admin === true
+      const isAdmin = user.app_metadata?.is_admin === true
 
       if (isAdmin) {
         return NextResponse.redirect(new URL('/admin', request.url))
