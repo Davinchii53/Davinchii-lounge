@@ -7,13 +7,25 @@ import { ConfirmModal } from '@/components/ui/confirm-modal'
 
 export default function AdminPodCard({ pod, activeSession }: { pod: any, activeSession?: any }) {
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const [isModalOpen, setIsModalOpen] = useState(false)
   const router = useRouter()
 
-  const handleToggleStatus = async (newStatus: string) => {
+  const handleToggleStatus = async (newStatus: 'idle' | 'maintenance') => {
     setLoading(true)
+    setError('')
     const supabase = createClient()
-    await supabase.from('pods').update({ status: newStatus }).eq('id', pod.id)
+    const { error: rpcError } = await supabase.rpc('set_pod_status', {
+      p_pod_id: pod.id,
+      p_status: newStatus
+    })
+
+    if (rpcError) {
+      setError(rpcError.message)
+      setLoading(false)
+      return
+    }
+
     setLoading(false)
     router.refresh()
   }
@@ -22,16 +34,26 @@ export default function AdminPodCard({ pod, activeSession }: { pod: any, activeS
     if (!activeSession) return
     
     setLoading(true)
+    setError('')
     const supabase = createClient()
-    await supabase.rpc('close_session', {
+    const { error: rpcError } = await supabase.rpc('close_session', {
       p_session_id: activeSession.id,
       p_reason: 'admin_forced'
     })
+
+    if (rpcError) {
+      setError(rpcError.message)
+      setLoading(false)
+      setIsModalOpen(false)
+      return
+    }
     
     setLoading(false)
     setIsModalOpen(false)
     router.refresh()
   }
+
+  const isOccupied = pod.status === 'occupied'
 
   return (
     <>
@@ -44,7 +66,7 @@ export default function AdminPodCard({ pod, activeSession }: { pod: any, activeS
               <span className="text-xs text-cyan-500/70 font-bold">{pod.zone}</span>
             </div>
             <span className={`px-2 py-1 text-[10px] font-bold rounded border ${
-              pod.status === 'active' ? 'bg-green-500/10 text-green-400 border-green-500/20' :
+              isOccupied ? 'bg-green-500/10 text-green-400 border-green-500/20' :
               pod.status === 'maintenance' ? 'bg-red-500/10 text-red-400 border-red-500/20' :
               'bg-neutral-500/10 text-neutral-400 border-neutral-500/20'
             }`}>
@@ -57,13 +79,14 @@ export default function AdminPodCard({ pod, activeSession }: { pod: any, activeS
               <p>Started: {new Date(activeSession.started_at).toLocaleTimeString()}</p>
             </div>
           )}
+          {error && <p className="mt-2 text-xs text-red-400 truncate" title={error}>{error}</p>}
         </div>
 
         <div className="mt-4 pt-4 border-t border-cyan-500/20 flex gap-2 relative z-10">
-          {pod.status === 'active' ? (
+          {isOccupied ? (
             <button 
               onClick={() => setIsModalOpen(true)}
-              disabled={loading}
+              disabled={loading || !activeSession}
               className="flex-1 bg-red-600 hover:bg-red-500 text-white border border-transparent py-1.5 rounded text-xs font-bold disabled:opacity-50 transition-colors active:translate-y-px"
             >
               {loading ? 'Closing...' : 'Force Close'}
